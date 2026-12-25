@@ -2,6 +2,7 @@
 Run: python -m streamlit run app.py"""
 import io
 import cataract
+import thirtyday
 import streamlit as st
 from google import genai
 from google.genai import types
@@ -58,7 +59,19 @@ elif code and pdf:
     st.success(f"Matched rule for the last letter checked: {code}")
     st.subheader("Policy wording")
     st.text(clause(load_policy(pdf.getvalue()), RULES[code][1], RULES[code][2]) or "Clause not found in the PDF.")
-    if code != "Excl02":
+    if code == "Excl03":
+        st.subheader("A few questions")
+        start = st.date_input("First policy start date", value=None, format="DD/MM/YYYY", key="s3")
+        treatment = st.date_input("Date treatment or admission began", value=None, format="DD/MM/YYYY")
+        accident = st.radio("Was it caused by an accident?", ["Not sure", "No", "Yes"], horizontal=True, key="a3")
+        earlier = st.number_input("Months of earlier unbroken cover from another insurer", 0, 600, 0, key="e3")
+        if start and treatment:
+            result, reasons = thirtyday.check(start, treatment, accident, earlier)
+            st.subheader(result)
+            for reason in reasons:
+                st.write("- " + reason)
+            st.caption("A first check only. A recent increase in sum insured has its own wait.")
+    elif code != "Excl02":
         st.info(RULES[code][3])
     elif st.checkbox("This is a cataract (eye lens) surgery"):
         st.subheader("A few questions")
