@@ -1,8 +1,10 @@
 """Web page: letter in, AI picks the rule, the policy clause is shown.
 Run: python -m streamlit run app.py"""
 import io
+import cataract
 import streamlit as st
 from google import genai
+from google.genai import types
 from claimback import RULES, policy_text, clause
 
 PROMPT = """Which ONE rule does this claim rejection letter rely on?
@@ -25,26 +27,51 @@ st.title("ClaimBack")
 st.caption("Work in progress. Use fictional letters only and check every result yourself.")
 pdf = st.file_uploader("Upload the Activ One policy wording PDF", type="pdf")
 letter = st.text_area("Paste a rejection letter", height=150)
+photo = st.file_uploader("Or upload a photo of the letter", type=["png", "jpg", "jpeg"])
+if photo:
+    st.image(photo, width=300)
 
 clicked = st.button("Check my letter")
 if clicked and not pdf:
     st.warning("Upload the policy PDF first.")
-elif pdf and letter.strip() and clicked:
+elif clicked and not (letter.strip() or photo):
+    st.warning("Paste a letter or upload a photo of it.")
+elif clicked:
+    st.session_state.pop("code", None)
     try:
         with st.spinner("1. AI is reading the letter..."):
             client = genai.Client(http_options={"api_version": "v1beta"})
+            contents = [PROMPT + letter]
+            if photo:
+                contents.append(types.Part.from_bytes(data=photo.getvalue(), mime_type=photo.type))
             reply = client.models.generate_content(model="gemini-3.5-flash-lite",
-                                                   contents=PROMPT + letter)
-        code = (reply.text or "").strip()
-        if code not in RULES:
-            st.warning("Not sure. Please check this letter by hand.")
-        else:
-            st.success(f"Matched rule: {code}")
-            with st.spinner("2. Finding the clause in the policy..."):
-                found = clause(load_policy(pdf.getvalue()), RULES[code][1], RULES[code][2])
-            st.subheader("Policy wording")
-            st.text(found or "Clause not found in the PDF.")
-            st.subheader("What to check")
-            st.info(RULES[code][3])
+                                                   contents=contents)
+        st.session_state["code"] = (reply.text or "").strip()
     except Exception as error:
         st.error(f"Something went wrong: {error}")
+
+# Shown outside the button so answers are kept while you fill in the questions
+code = st.session_state.get("code")
+if code and code not in RULES:
+    st.warning("Not sure. Please check this letter by hand.")
+elif code and pdf:
+    st.success(f"Matched rule for the last letter checked: {code}")
+    st.subheader("Policy wording")
+    st.text(clause(load_policy(pdf.getvalue()), RULES[code][1], RULES[code][2]) or "Clause not found in the PDF.")
+    if code != "Excl02":
+        st.info(RULES[code][3])
+    elif st.checkbox("This is a cataract (eye lens) surgery"):
+        st.subheader("A few questions")
+        options = ["Not sure", "No", "Yes"]
+        start = st.date_input("First policy start date with this insurer", value=None, format="DD/MM/YYYY")
+        surgery = st.date_input("Surgery date", value=None, format="DD/MM/YYYY")
+        accident = st.radio("Was it caused by an accident?", options, horizontal=True)
+        had_before = st.radio("Did you have the cataract before buying the policy?", options, horizontal=True)
+        earlier = st.number_input("Months of earlier unbroken cover ported from another insurer", 0, 600, 0)
+        ped = st.number_input("Pre-existing disease wait in your schedule (months)", 0, 60, 36)
+        if start and surgery:
+            result, reasons = cataract.check(start, surgery, accident, earlier, had_before, ped)
+            st.subheader(result)
+            for reason in reasons:
+                st.write("- " + reason)
+            st.caption("A first check only. If your sum insured was increased, the wait starts again for the increase.")
