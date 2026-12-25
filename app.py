@@ -3,6 +3,9 @@ Run: python -m streamlit run app.py"""
 import io
 import cataract
 import thirtyday
+import late
+import others
+from datetime import datetime
 import streamlit as st
 from google import genai
 from google.genai import types
@@ -71,6 +74,44 @@ elif code and pdf:
             for reason in reasons:
                 st.write("- " + reason)
             st.caption("A first check only. A recent increase in sum insured has its own wait.")
+    elif code == "E.2.7":
+        st.subheader("A few questions")
+        kind = st.radio("Type of admission", ["Emergency", "Planned"], horizontal=True)
+        times = []
+        for label in ["Admitted", "Discharged", "Insurer informed"]:
+            left, right = st.columns(2)
+            day = left.date_input(f"{label}: date", value=None, format="DD/MM/YYYY")
+            clock = right.time_input(f"{label}: time", value=None)
+            times.append(datetime.combine(day, clock) if day and clock else None)
+        excuse = st.radio("Was the delay beyond your control?", ["Not sure", "No", "Yes"], horizontal=True)
+        if all(times):
+            result, reasons = late.check(kind == "Emergency", *times, excuse)
+            st.subheader(result)
+            for reason in reasons:
+                st.write("- " + reason)
+            st.caption("A first check only.")
+    elif code in ("Excl01", "Excl04"):
+        st.subheader("A few questions")
+        options = ["Not sure", "No", "Yes"]
+        outcome = None
+        if code == "Excl04":
+            treated = st.radio("Did you get actual treatment, not only tests?", options, horizontal=True)
+            outcome = others.tests_only(treated)
+        else:
+            start = st.date_input("First policy start date", value=None, format="DD/MM/YYYY", key="s1")
+            treatment = st.date_input("Treatment date", value=None, format="DD/MM/YYYY", key="t1")
+            had = st.radio("Did you have this illness before buying?", options, horizontal=True, key="h1")
+            linked = st.radio("Is this treatment linked to that illness?", options, horizontal=True)
+            declared = st.radio("Did you declare it when buying?", options, horizontal=True)
+            earlier = st.number_input("Months of earlier unbroken cover", 0, 600, 0, key="e1")
+            wait = st.number_input("Pre-existing disease wait in your schedule (months)", 0, 60, 36, key="w1")
+            if start and treatment:
+                outcome = others.pre_existing(start, treatment, had, linked, declared, earlier, wait)
+        if outcome:
+            st.subheader(outcome[0])
+            for reason in outcome[1]:
+                st.write("- " + reason)
+            st.caption("A first check only.")
     elif code != "Excl02":
         st.info(RULES[code][3])
     elif st.checkbox("This is a cataract (eye lens) surgery"):
